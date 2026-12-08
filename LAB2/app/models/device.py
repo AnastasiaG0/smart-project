@@ -13,6 +13,7 @@ class Device(BaseModel):
     location: str
     status: bool = False
     value: Optional[float] = None
+    humidity: Optional[float] = None
     description: Optional[str] = None
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: Optional[datetime] = None

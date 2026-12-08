@@ -35,6 +35,11 @@ class DeviceBase(BaseModel):
         description="Значение (температура в °C, яркость в % и т.д.)",
         examples=[22.5, 75]
     )
+    humidity: Optional[float] = Field(
+        None,
+        description="Влажность воздуха в %",
+        examples=[60.0, 75.0]
+    )
     description: Optional[str] = Field(
         None, 
         max_length=500, 
@@ -55,6 +60,7 @@ class DeviceUpdate(BaseModel):
     location: Optional[str] = Field(None, min_length=1, max_length=100, example="Спальня")
     status: Optional[bool] = Field(None, example=False)
     value: Optional[float] = Field(None, example=21.0)
+    humidity: Optional[float] = Field(None, example=65.0)
     description: Optional[str] = Field(None, max_length=500, example="Обновленное описание")
 
 
