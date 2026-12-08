@@ -1,131 +1,248 @@
-import httpx
 import time
 import random
-from datetime import datetime
+import httpx
 
-# --- НАСТРОЙКИ ---
-# URL сервера Насти
+
+# НАСТРОЙКИ
+# Адрес сервера Smart Home
 BASE_URL = "http://localhost:4200"
 
-# Данные для входа. Создадим этого пользователя, если его нет.
+# Данные пользователя Terrarium Monitor
 EMAIL = "terrarium_owner@example.com"
 PASSWORD = "secure_password123"
 FULL_NAME = "Владелец Террариума"
 
-# Имя устройства, которое будем мониторить
+# Название и тип устройства
 DEVICE_NAME = "Террариум"
+DEVICE_TYPE = "террариум"
+
+# Интервал отправки показаний
+SEND_INTERVAL = 10
 
 
+# РЕГИСТРАЦИЯ ПОЛЬЗОВАТЕЛЯ
 def register_user(client: httpx.Client):
-    """Регистрирует пользователя, если он еще не создан."""
-    print("[1] Попытка регистрации пользователя...")
+    """Регистрирует пользователя, если он ещё не создан."""
+
+    print("[1] Проверка регистрации пользователя...")
+
     response = client.post(
-        f"{BASE_URL}/auth/register",
-        json={"email": EMAIL, "password": PASSWORD, "full_name": FULL_NAME}
+        "/auth/register",
+        json={
+            "email": EMAIL,
+            "password": PASSWORD,
+            "full_name": FULL_NAME
+        }
     )
+
     if response.status_code == 201:
-        print("Пользователь успешно зарегистрирован.")
+        print("[OK] Пользователь успешно зарегистрирован.")
+
     elif response.status_code == 409:
-        print("Пользователь уже существует, переходим ко входу.")
+        print("[INFO] Пользователь уже существует.")
+
     else:
-        print(f"Ошибка регистрации: {response.status_code} - {response.text}")
-        exit(1)
+        print(
+            f"[ERROR] Ошибка регистрации: "
+            f"{response.status_code} - {response.text}"
+        )
+        raise SystemExit(1)
 
 
+# АВТОРИЗАЦИЯ
 def login_user(client: httpx.Client):
-    """Выполняет вход и сохраняет cookies в клиенте."""
-    print("[2] Попытка входа в систему...")
+    """Выполняет вход и сохраняет cookies в HTTP-клиенте."""
+
+    print("[2] Авторизация пользователя...")
+
     response = client.post(
-        f"{BASE_URL}/auth/login",
-        json={"email": EMAIL, "password": PASSWORD}
+        "/auth/login",
+        json={
+            "email": EMAIL,
+            "password": PASSWORD
+        }
     )
+
     if response.status_code == 200:
-        print("Вход выполнен успешно. Cookies получены.")
+        print("[OK] Авторизация выполнена успешно.")
+
     else:
-        print(f"Ошибка входа: {response.status_code} - {response.text}")
-        exit(1)
+        print(
+            f"[ERROR] Ошибка авторизации: "
+            f"{response.status_code} - {response.text}"
+        )
+        raise SystemExit(1)
 
 
+# ПОЛУЧЕНИЕ ИЛИ СОЗДАНИЕ УСТРОЙСТВА
 def get_or_create_device(client: httpx.Client) -> str:
-    """Ищет устройство по имени. Если не находит — создает новое."""
-    print(f"[3] Поиск устройства '{DEVICE_NAME}'...")
-    
-    # Получаем список всех устройств пользователя
-    response = client.get(f"{BASE_URL}/api/v1/devices/?limit=100")
-    
+    """Получает существующее устройство или создаёт новое."""
+
+    response = client.get(
+        "/api/v1/devices/",
+        params={"limit": 100}
+    )
+
     if response.status_code != 200:
-        print(f"Ошибка получения списка устройств: {response.text}")
-        exit(1)
-        
+        print(f"[ERROR] Ошибка получения устройств: {response.text}")
+        raise SystemExit(1)
+
     devices = response.json().get("data", [])
-    
-    # Ищем наше устройство
+
     for device in devices:
         if device.get("name") == DEVICE_NAME:
-            print(f"Устройство найдено. ID: {device['id']}")
-            return device["id"]
+            device_id = device["id"]
 
-    # Если не нашли — создаем
-    print("Устройство не найдено. Создаем новое...")
+            # При необходимости исправляем тип без вывода пользователю
+            if device.get("device_type") != DEVICE_TYPE:
+                update_response = client.patch(
+                    f"/api/v1/devices/{device_id}",
+                    json={"device_type": DEVICE_TYPE}
+                )
+
+                if update_response.status_code != 200:
+                    print(
+                        f"[ERROR] Ошибка настройки устройства: "
+                        f"{update_response.text}"
+                    )
+                    raise SystemExit(1)
+
+            print(f"[OK] Устройство '{DEVICE_NAME}' готово.")
+            return device_id
+
     device_data = {
         "name": DEVICE_NAME,
-        "device_type": "термогигрометр",
+        "device_type": DEVICE_TYPE,
         "location": "Комната с террариумом",
         "status": True,
+        "value": 28.5,
+        "humidity": 72.0,
         "description": "Виртуальный датчик температуры и влажности"
     }
-    
-    response = client.post(f"{BASE_URL}/api/v1/devices/", json=device_data)
-    if response.status_code == 201:
-        new_id = response.json()["id"]
-        print(f"Устройство создано. ID: {new_id}")
-        return new_id
-    else:
-        print(f"Ошибка создания устройства: {response.text}")
-        exit(1)
+
+    response = client.post(
+        "/api/v1/devices/",
+        json=device_data
+    )
+
+    if response.status_code not in (200, 201):
+        print(f"[ERROR] Ошибка создания устройства: {response.text}")
+        raise SystemExit(1)
+
+    device_id = response.json()["id"]
+
+    print(f"[OK] Устройство '{DEVICE_NAME}' создано.")
+
+    return device_id
 
 
+
+# ГЕНЕРАЦИЯ И ОТПРАВКА ТЕЛЕМЕТРИИ
 def send_telemetry(client: httpx.Client, device_id: str):
-    """Генерирует и отправляет данные на сервер."""
-    # Генерируем случайные значения
-    temp = round(random.uniform(24.0, 32.0), 1)
+    """Генерирует температуру и влажность и отправляет их в Smart Home."""
+
+    # Генерация случайных показателей
+    temperature = round(random.uniform(24.0, 32.0), 1)
     humidity = round(random.uniform(60.0, 85.0), 1)
-    
-    # Формируем PATCH-запрос. 
-    # Температуру пишем в поле value, влажность - в description
+
+    # Формирование данных телеметрии
     payload = {
-        "value": temp,
-        "description": f"Влажность: {humidity}% (Обновлено: {datetime.now().strftime('%H:%M:%S')})"
+        "device_id": device_id,
+        "temperature": temperature,
+        "humidity": humidity
     }
-    
-    response = client.patch(f"{BASE_URL}/api/v1/devices/{device_id}", json=payload)
-    
+
+    # Отправка данных через интеграционный API
+    response = client.post(
+        "/api/v1/integrations/terrarium/telemetry",
+        json=payload
+    )
+
     if response.status_code == 200:
-        print(f"[OK] Телеметрия отправлена: T={temp}°C, H={humidity}%")
+
+        result = response.json()
+        scenario = result.get("scenario", {})
+
+        print(
+            f"\n[OK] Телеметрия отправлена:"
+            f" Температура = {temperature} °C,"
+            f" Влажность = {humidity} %"
+        )
+
+        print(
+            f"[SCENARIO] Статус обработки: "
+            f"{scenario.get('status', 'неизвестен')}"
+        )
+
+        print(
+            f"[SCENARIO] "
+            f"{scenario.get('message', '')}"
+        )
+
+        # Вывод предупреждений, если показатели вышли за пределы
+        warnings = scenario.get("warnings", [])
+
+        if warnings:
+
+            for warning in warnings:
+                print(f"[WARNING] {warning}")
+
+        else:
+            print("[INFO] Отклонений микроклимата не обнаружено.")
+
     else:
-        print(f"[WARN] Ошибка отправки: {response.status_code} - {response.text}")
+
+        print(
+            f"\n[ERROR] Ошибка отправки телеметрии:"
+            f" {response.status_code} - {response.text}"
+        )
 
 
+# ЗАПУСК СИМУЛЯТОРА
 if __name__ == "__main__":
-    print("=== ЗАПУСК СИМУЛЯТОРА ТЕРРАРИУМА ===")
-    
-    # Создаем клиент с сохранением cookies
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as client:
-        
-        # 1. Регистрация (если нужно)
-        register_user(client)
-        
-        # 2. Логин (получение cookies)
-        login_user(client)
-        
-        # 3. Получение или создание устройства
-        device_id = get_or_create_device(client)
-        
-        # 4. Бесконечный цикл отправки данных
-        print("\n=== МОНИТОРИНГ ЗАПУЩЕН (нажмите Ctrl+C для остановки) ===")
-        try:
+
+    print("=" * 55)
+    print("       ЗАПУСК СИМУЛЯТОРА TERRARIUM MONITOR")
+    print("=" * 55)
+
+    try:
+
+        # Создаём HTTP-клиент с сохранением cookies
+        with httpx.Client(
+            base_url=BASE_URL,
+            timeout=10.0
+        ) as client:
+
+            # 1. Регистрация пользователя
+            register_user(client)
+
+            # 2. Авторизация
+            login_user(client)
+
+            # 3. Получение или создание устройства
+            device_id = get_or_create_device(client)
+
+            # 4. Запуск мониторинга
+            print("\n" + "=" * 55)
+            print("МОНИТОРИНГ ЗАПУЩЕН")
+            print("Передача данных выполняется каждые 10 секунд.")
+            print("Для остановки нажмите Ctrl+C.")
+            print("=" * 55)
+
             while True:
+
                 send_telemetry(client, device_id)
-                time.sleep(10) # Ждем 10 секунд
-        except KeyboardInterrupt:
-            print("\nСимулятор остановлен пользователем.")
+
+                time.sleep(SEND_INTERVAL)
+
+    except KeyboardInterrupt:
+
+        print("\n[INFO] Симулятор остановлен пользователем.")
+
+    except httpx.RequestError as error:
+
+        print(f"\n[ERROR] Ошибка соединения с сервером: {error}")
+
+    except Exception as error:
+
+        print(f"\n[ERROR] Непредвиденная ошибка: {error}")

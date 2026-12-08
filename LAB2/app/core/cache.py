@@ -101,7 +101,7 @@ class CacheService:
         if not self.is_available():
             return 0
         
-        pattern = self._make_key(pattern_prefix, "")
+        pattern = self._make_key(pattern_prefix)
         try:
             keys = self.client.keys(pattern)
             if keys:
