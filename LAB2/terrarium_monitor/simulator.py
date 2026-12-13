@@ -1,6 +1,7 @@
 import time
 import random
 import httpx
+from datetime import datetime
 
 
 # НАСТРОЙКИ
@@ -19,6 +20,64 @@ DEVICE_TYPE = "террариум"
 # Интервал отправки показаний
 SEND_INTERVAL = 10
 
+# ХРАНЕНИЕ И ОБРАБОТКА ПОКАЗАНИЙ
+recent_readings = []
+MAX_READINGS = 20
+
+def sort_readings(readings):
+    """Сортировка показаний по температуре."""
+    return sorted(readings, key=lambda item: item["temperature"])
+
+def search_abnormal_readings(readings):
+    """Поиск показаний с выходом за допустимые пределы."""
+    return [
+        item for item in readings
+        if item["temperature"] < 25
+        or item["temperature"] > 30
+        or item["humidity"] < 65
+        or item["humidity"] > 80
+    ]
+
+def select_normal_readings(readings):
+    """Отбор показаний в допустимых пределах."""
+    return [
+        item for item in readings
+        if 25 <= item["temperature"] <= 30
+        and 65 <= item["humidity"] <= 80
+    ]
+
+def process_readings(temperature, humidity):
+    """Сохранение и обработка последних показаний."""
+
+    recent_readings.append({
+        "time": datetime.now().strftime("%H:%M:%S"),
+        "temperature": temperature,
+        "humidity": humidity
+    })
+
+    if len(recent_readings) > MAX_READINGS:
+        recent_readings.pop(0)
+
+    sorted_data = sort_readings(recent_readings)
+    abnormal_data = search_abnormal_readings(recent_readings)
+    normal_data = select_normal_readings(recent_readings)
+
+    print("\n[ALGORITHMS] Результаты обработки показаний:")
+    print(f"[SORT] Количество записей после сортировки: {len(sorted_data)}")
+
+    if sorted_data:
+        print(
+            f"[SORT] Минимальная температура: "
+            f"{sorted_data[0]['temperature']} °C"
+        )
+        print(
+            f"[SORT] Максимальная температура: "
+            f"{sorted_data[-1]['temperature']} °C"
+        )
+
+    print(f"[SEARCH] Найдено аномальных показаний: {len(abnormal_data)}")
+    print(f"[FILTER] Найдено нормальных показаний: {len(normal_data)}")
+    print(f"[HISTORY] Всего записей в истории: {len(recent_readings)}")
 
 # РЕГИСТРАЦИЯ ПОЛЬЗОВАТЕЛЯ
 def register_user(client: httpx.Client):
@@ -161,6 +220,7 @@ def send_telemetry(client: httpx.Client, device_id: str):
     if response.status_code == 200:
 
         result = response.json()
+        process_readings(temperature, humidity)
         scenario = result.get("scenario", {})
 
         print(

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from typing import Optional
+from typing import Optional, Literal
 
 from app.core.database import get_db
 from app.services.device_service import DeviceService
@@ -97,6 +97,21 @@ async def get_devices(
         None, 
         description="Фильтр по статусу (true - вкл, false - выкл)"
     ),
+    search: Optional[str] = Query(
+        None,
+        max_length=100,
+        description="Поиск устройств по названию"
+    ),
+    sort_by: Literal[
+        "created_at", "name", "device_type", "location", "value", "status"
+    ] = Query(
+        "created_at",
+        description="Поле сортировки"
+    ),
+    sort_order: Literal["asc", "desc"] = Query(
+        "desc",
+        description="Направление сортировки"
+    ),
     db = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -111,7 +126,10 @@ async def get_devices(
         limit=limit,
         device_type=device_type,
         location=location,
-        status=status
+        status=status,
+        search=search,
+        sort_by=sort_by,
+        sort_order=sort_order
     )
     
     # Вычисляем общее количество страниц
