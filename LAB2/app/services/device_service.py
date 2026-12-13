@@ -1,6 +1,7 @@
 from typing import Optional, Tuple, List
 from datetime import datetime
 import hashlib
+import re
 from bson import ObjectId
 
 from app.models.device import Device
@@ -64,16 +65,22 @@ class DeviceService:
         return None
     
     async def get_devices(
-        self, 
-        skip: int = 0, 
+        self,
+        skip: int = 0,
         limit: int = 10,
         device_type: Optional[str] = None,
         location: Optional[str] = None,
-        status: Optional[bool] = None
+        status: Optional[bool] = None,
+        search: Optional[str] = None,
+        sort_by: str = "created_at",
+        sort_order: str = "desc"
     ) -> Tuple[List[Device], int]:
         """Получение списка устройств с пагинацией и фильтрацией"""
         # Формируем ключ кеша
-        cache_param = f"{skip}:{limit}:{device_type}:{location}:{status}"
+        cache_param = (
+            f"{skip}:{limit}:{device_type}:{location}:{status}:"
+            f"{search}:{sort_by}:{sort_order}"
+        )
         cache_key_hash = hashlib.md5(cache_param.encode()).hexdigest()
         
         # Пытаемся получить из кеша
@@ -98,12 +105,26 @@ class DeviceService:
             filter_query["location"] = location
         if status is not None:
             filter_query["status"] = status
+
+        if search and search.strip():
+            filter_query["name"] = {
+                "$regex": re.escape(search.strip()),
+                "$options": "i"
+            }
         
         # Получаем общее количество
         total = await collection.count_documents(filter_query)
         
         # Получаем устройства с пагинацией
-        cursor = collection.find(filter_query).skip(skip).limit(limit).sort("created_at", -1)
+        sort_direction = 1 if sort_order == "asc" else -1
+
+        cursor = (
+            collection.find(filter_query)
+            .sort(sort_by, sort_direction)
+            .skip(skip)
+            .limit(limit)
+        )
+        
         devices_data = await cursor.to_list(length=limit)
         
         devices = [Device(**device_data) for device_data in devices_data]
